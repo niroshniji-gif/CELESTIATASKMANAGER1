@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Celestia Task Manager</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Inter:wght@300;400;500;600&display=swap');
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #050505;
+            color: white;
+            overflow: hidden;
+            margin: 0;
+        }
+
+        .font-mono {
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        /* Swinging Spidey Animation */
+        @keyframes swing {
+            0% { transform: rotate(4deg); }
+            50% { transform: rotate(-4deg); }
+            100% { transform: rotate(4deg); }
+        }
+
+        .animate-swing {
+            animation: swing 6s ease-in-out infinite;
+            transform-origin: top center;
+        }
+
+        .perspective-1000 {
+            perspective: 1000px;
+        }
+
+        canvas {
+            display: block;
+        }
+
+        /* Custom Scrollbar for the list if it gets long */
+        #task-list::-webkit-scrollbar {
+            width: 4px;
+        }
+        #task-list::-webkit-scrollbar-thumb {
+            background: #262626;
+            border-radius: 10px;
+        }
+
+        .grabbing {
+            cursor: grabbing !important;
+        }
+
+        .task-card {
+            transition: transform 0.4s cubic-bezier(0.2, 0.8, 0.2, 1), background-color 0.3s;
+            touch-action: pan-y;
+        }
+
+        /* SVG specific styling */
+        .spidey-eye {
+            transition: d 0.2s ease;
+        }
+    </style>
+</head>
+<body class="selection:bg-neutral-700">
+
+    <!-- Interactive Canvas Background -->
+    <canvas id="web-canvas" class="fixed inset-0 pointer-events-none z-0"></canvas>
+
+    <div class="relative z-10 flex flex-col items-center justify-center min-h-screen p-4 pointer-events-none">
+        
+        <!-- Main Interface Container with 3D Tilt -->
+        <div id="main-container" class="w-full max-w-md pointer-events-auto transition-transform duration-300 ease-out relative perspective-1000">
+            
+            <!-- Cute Spidey Component -->
+            <div id="spidey-anchor" class="absolute -top-20 right-8 z-50 pointer-events-auto cursor-pointer animate-swing group">
+                <svg width="60" height="130" viewBox="0 0 60 130" class="transition-transform duration-300 group-hover:-translate-y-2 drop-shadow-xl" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <line x1="30" y1="0" x2="30" y2="70" stroke="rgba(255,255,255,0.2)" stroke-width="2" stroke-dasharray="4 4" />
+                    
+                    <g transform="translate(30, 90)">
+                        <path d="M -8 -25 Q 0 -40 8 -25" stroke="#ef4444" stroke-width="4" stroke-linecap="round" fill="none" />
+                        <rect x="-10" y="-18" width="20" height="18" rx="6" fill="#111" />
+                        <path d="M -10 -12 L 10 -12 M -10 -6 L 10 -6" stroke="#ef4444" stroke-width="2.5" />
+                        <circle cx="0" cy="8" r="22" fill="#ef4444" />
+                        <circle cx="0" cy="8" r="22" stroke="#b91c1c" stroke-width="1.5" fill="none" />
+                        <path d="M 0 -14 L 0 30 M -22 8 L 22 8 M -15 -7 L 15 23 M 15 -7 L -15 23" stroke="#b91c1c" stroke-width="1" />
+                        
+                        <!-- Eyes Group -->
+                        <g id="spidey-eyes">
+                            <path id="eye-l" d="M -19 6 Q -9 22 -2 3 Q -10 -4 -19 6 Z" fill="white" stroke="#111" stroke-width="3" stroke-linejoin="round" />
+                            <path id="eye-r" d="M 19 6 Q 9 22 2 3 Q 10 -4 19 6 Z" fill="white" stroke="#111" stroke-width="3" stroke-linejoin="round" />
+                        </g>
+
+                        <ellipse cx="-13" cy="19" rx="3" ry="1.5" fill="rgba(0,0,0,0.3)" />
+                        <ellipse cx="13" cy="19" rx="3" ry="1.5" fill="rgba(0,0,0,0.3)" />
+                    </g>
+                </svg>
+            </div>
+            
+            <!-- Header -->
+            <div class="bg-black/90 backdrop-blur-md border border-neutral-800 rounded-xl p-6 mb-6 mt-4 shadow-2xl">
+                <div class="flex items-center justify-between mb-4">
+                    <div class="flex items-center gap-3">
+                        <svg width="24" height="24" viewBox="0 0 100 100" class="text-neutral-100" fill="currentColor">
+                            <path d="M50 20 L60 40 L75 35 L85 55 L70 65 L80 85 L65 80 L55 95 L50 85 L45 95 L35 80 L20 85 L30 65 L15 55 L25 35 L40 40 Z" />
+                            <circle cx="50" cy="45" r="8" fill="#111" />
+                        </svg>
+                        <div>
+                            <h1 class="text-lg font-medium tracking-tight text-neutral-100 uppercase">CELESTIA</h1>
+                            <p class="text-[10px] text-neutral-500 font-mono tracking-widest uppercase">TASK MANAGER</p>
+                        </div>
+                    </div>
+                    <div class="text-right font-mono text-xs text-neutral-500">
+                        <div class="text-neutral-300 mb-1" id="timer-display">[ 00:00:00:00 ]</div>
+                        <span id="completed-count" class="text-neutral-100">0</span> / <span id="total-count">0</span>
+                    </div>
+                </div>
+
+                <!-- Input Form -->
+                <form id="task-form" class="relative mt-4 group">
+                    <div class="flex items-center bg-neutral-900/50 border border-neutral-800 focus-within:border-neutral-500 rounded-md overflow-hidden transition-colors">
+                        <div class="pl-4 text-neutral-500">
+                            <i data-lucide="scissors" size="14"></i>
+                        </div>
+                        <input
+                            type="text"
+                            id="task-input"
+                            autocomplete="off"
+                            placeholder="Log new sequence task..."
+                            class="w-full bg-transparent border-none outline-none text-neutral-200 px-3 py-2 text-sm placeholder-neutral-600"
+                        />
+                        <button 
+                            type="submit"
+                            class="text-neutral-400 hover:text-white p-3 transition-colors"
+                        >
+                            <i data-lucide="plus" size="16"></i>
+                        </button>
+                    </div>
+                </form>
+            </div>
+
+            <!-- Task List Container -->
+            <div id="task-list" class="space-y-1 max-h-[50vh] overflow-y-auto pr-1">
+                <!-- Tasks will be injected here -->
+            </div>
+            
+            <!-- Instructions -->
+            <div class="mt-6 text-center text-[10px] font-mono text-neutral-700 tracking-widest">
+                <p>DRAG RIGHT TO COMPLETE</p>
+                <p class="mt-1">DRAG LEFT TO DELETE</p>
+            </div>
+
+        </div>
+    </div>
+
+    <script>
+        // --- DATA & INITIALIZATION ---
+        let tasks = [
+            { id: 1, text: "Sync multicam footage - Scene 4", completed: true },
+            { id: 2, text: "Color grade final sequence", completed: false },
+            { id: 3, text: "Export ProRes 422 master", completed: false },
+        ];
+
+        const taskList = document.getElementById('task-list');
+        const taskForm = document.getElementById('task-form');
+        const taskInput = document.getElementById('task-input');
+        const completedCountEl = document.getElementById('completed-count');
+        const totalCountEl = document.getElementById('total-count');
+        const timerDisplay = document.getElementById('timer-display');
+        const container = document.getElementById('main-container');
+        const spideyAnchor = document.getElementById('spidey-anchor');
+        const eyeL = document.getElementById('eye-l');
+        const eyeR = document.getElementById('eye-r');
+
+        // --- LUCIDE ICONS ---
+        lucide.createIcons();
+
+        // --- TIME DISPLAY ---
+        function updateTimer() {
+            const now = new Date();
+            const h = String(now.getHours()).padStart(2, '0');
+            const m = String(now.getMinutes()).padStart(2, '0');
+            const s = String(now.getSeconds()).padStart(2, '0');
+            const ms = String(Math.floor(now.getMilliseconds() / 10)).padStart(2, '0');
+            timerDisplay.textContent = `[ ${h}:${m}:${s}:${ms} ]`;
+            requestAnimationFrame(updateTimer);
+        }
+        updateTimer();
+
+        // --- SPIDEY EYES INTERACTION ---
+        spideyAnchor.addEventListener('mouseenter', () => {
+            // Heart Eyes Paths
+            eyeL.setAttribute('d', 'M -17 2 A 4 4 0 0 1 -9 2 A 4 4 0 0 1 -1 2 Q -1 8 -9 14 Q -17 8 -17 2 Z');
+            eyeR.setAttribute('d', 'M 1 2 A 4 4 0 0 1 9 2 A 4 4 0 0 1 17 2 Q 17 8 9 14 Q 1 8 1 2 Z');
+        });
+
+        spideyAnchor.addEventListener('mouseleave', () => {
+            // Back to Normal
+            eyeL.setAttribute('d', 'M -19 6 Q -9 22 -2 3 Q -10 -4 -19 6 Z');
+            eyeR.setAttribute('d', 'M 19 6 Q 9 22 2 3 Q 10 -4 19 6 Z');
+        });
+
+        function blink() {
+            if (spideyAnchor.matches(':hover')) return;
+            // Closed Eyes Paths
+            eyeL.setAttribute('d', 'M -18 8 Q -10 14 -2 8');
+            eyeR.setAttribute('d', 'M 18 8 Q 10 14 2 8');
+            eyeL.setAttribute('fill', 'none');
+            eyeR.setAttribute('fill', 'none');
+
+            setTimeout(() => {
+                eyeL.setAttribute('d', 'M -19 6 Q -9 22 -2 3 Q -10 -4 -19 6 Z');
+                eyeR.setAttribute('d', 'M 19 6 Q 9 22 2 3 Q 10 -4 19 6 Z');
+                eyeL.setAttribute('fill', 'white');
+                eyeR.setAttribute('fill', 'white');
+            }, 150);
+
+            setTimeout(blink, Math.random() * 3000 + 2000);
+        }
+        setTimeout(blink, 2000);
+
+        // --- 3D TILT EFFECT ---
+        document.addEventListener('mousemove', (e) => {
+            const { left, top, width, height } = container.getBoundingClientRect();
+            const x = (e.clientX - left) / width - 0.5;
+            const y = (e.clientY - top) / height - 0.5;
+            
+            container.style.transform = `perspective(1000px) rotateY(${x * 8}deg) rotateX(${-y * 8}deg)`;
+        });
+
+        // --- CANVAS WEB PHYSICS ---
+        const canvas = document.getElementById('web-canvas');
+        const ctx = canvas.getContext('2d');
+        let particles = [];
+        let mouse = { x: null, y: null, radius: 150 };
+
+        function resize() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            initParticles();
+        }
+
+        class Particle {
+            constructor() {
+                this.x = Math.random() * canvas.width;
+                this.y = Math.random() * canvas.height;
+                this.size = Math.random() * 2 + 1;
+                this.vx = (Math.random() - 0.5) * 1.5;
+                this.vy = (Math.random() - 0.5) * 1.5;
+                this.density = (Math.random() * 30) + 1;
+            }
+            update() {
+                this.x += this.vx;
+                this.y += this.vy;
+                if (this.x < 0 || this.x > canvas.width) this.vx *= -1;
+                if (this.y < 0 || this.y > canvas.height) this.vy *= -1;
+
+                if (mouse.x != null) {
+                    let dx = mouse.x - this.x;
+                    let dy = mouse.y - this.y;
+                    let distance = Math.sqrt(dx * dx + dy * dy);
+                    if (distance < mouse.radius) {
+                        let force = (mouse.radius - distance) / mouse.radius;
+                        this.x -= (dx / distance) * force * this.density * 0.05;
+                        this.y -= (dy / distance) * force * this.density * 0.05;
+                    }
+                }
+            }
+            draw() {
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.15)';
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        function initParticles() {
+            particles = [];
+            const count = (canvas.width * canvas.height) / 9000;
+            for (let i = 0; i < count; i++) particles.push(new Particle());
+        }
+
+        function animate() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            particles.forEach(p => {
+                p.update();
+                p.draw();
+            });
+            connect();
+            requestAnimationFrame(animate);
+        }
+
+        function connect() {
+            for (let a = 0; a < particles.length; a++) {
+                for (let b = a; b < particles.length; b++) {
+                    let dist = ((particles[a].x - particles[b].x) ** 2) + ((particles[a].y - particles[b].y) ** 2);
+                    if (dist < 15000) {
+                        let opacity = 1 - (dist / 15000);
+                        ctx.strokeStyle = `rgba(255, 255, 255, ${opacity * 0.1})`;
+                        ctx.lineWidth = 1;
+                        ctx.beginPath();
+                        ctx.moveTo(particles[a].x, particles[a].y);
+                        ctx.lineTo(particles[b].x, particles[b].y);
+                        ctx.stroke();
+                    }
+                }
+            }
+            if (mouse.x != null) {
+                particles.forEach(p => {
+                    let dist = ((mouse.x - p.x) ** 2) + ((mouse.y - p.y) ** 2);
+                    if (dist < mouse.radius ** 2) {
+                        let opacity = 1 - (dist / (mouse.radius ** 2));
+                        ctx.strokeStyle = `rgba(255, 255, 255, ${opacity * 0.3})`;
+                        ctx.beginPath();
+                        ctx.moveTo(mouse.x, mouse.y);
+                        ctx.lineTo(p.x, p.y);
+                        ctx.stroke();
+                    }
+                });
+            }
+        }
+
+        window.addEventListener('resize', resize);
+        window.addEventListener('mousemove', (e) => { mouse.x = e.x; mouse.y = e.y; });
+        window.addEventListener('mouseout', () => { mouse.x = null; mouse.y = null; });
+        resize();
+        animate();
+
+        // --- TASK LOGIC ---
+        function renderTasks() {
+            taskList.innerHTML = '';
+            if (tasks.length === 0) {
+                taskList.innerHTML = `
+                    <div class="text-center py-8 border border-neutral-800 rounded-md bg-black/40">
+                        <p class="text-neutral-600 font-mono tracking-widest text-[10px]">TIMELINE CLEAR</p>
+                    </div>`;
+                return;
+            }
+
+            tasks.forEach(task => {
+                const itemWrapper = document.createElement('div');
+                itemWrapper.className = 'relative w-full mb-2 rounded-md overflow-hidden';
+                itemWrapper.innerHTML = `
+                    <div class="absolute inset-0 flex items-center justify-between px-6 bg-neutral-900 border border-neutral-800 rounded-md z-0">
+                        <div class="complete-label flex items-center text-neutral-300 text-xs font-semibold tracking-widest opacity-0 transition-opacity">
+                            <i data-lucide="check" size="16" class="mr-2"></i> COMPLETE
+                        </div>
+                        <div class="delete-label flex items-center text-neutral-500 text-xs font-semibold tracking-widest opacity-0 transition-opacity">
+                            DELETE <i data-lucide="trash-2" size="16" class="ml-2"></i>
+                        </div>
+                    </div>
+                    <div class="task-card relative z-10 p-4 border rounded-md cursor-grab backdrop-blur-sm flex items-center gap-4 ${task.completed ? 'border-neutral-800 bg-neutral-950 text-neutral-600' : 'border-neutral-700 bg-black text-neutral-200'}" data-id="${task.id}">
+                        <div class="check-btn flex-shrink-0 w-5 h-5 rounded-full border flex items-center justify-center transition-all ${task.completed ? 'border-neutral-700 bg-neutral-800' : 'border-neutral-600'}">
+                            ${task.completed ? '<i data-lucide="check" size="12" class="text-neutral-400"></i>' : ''}
+                        </div>
+                        <span class="flex-grow text-sm tracking-wide ${task.completed ? 'line-through decoration-neutral-700' : ''}">${task.text}</span>
+                    </div>
+                `;
+
+                const card = itemWrapper.querySelector('.task-card');
+                const checkBtn = itemWrapper.querySelector('.check-btn');
+                const completeLabel = itemWrapper.querySelector('.complete-label');
+                const deleteLabel = itemWrapper.querySelector('.delete-label');
+                
+                let isDragging = false;
+                let startX = 0;
+                let currentOffset = 0;
+
+                card.addEventListener('pointerdown', (e) => {
+                    isDragging = true;
+                    startX = e.clientX - currentOffset;
+                    card.classList.add('grabbing');
+                    card.setPointerCapture(e.pointerId);
+                });
+
+                card.addEventListener('pointermove', (e) => {
+                    if (!isDragging) return;
+                    const rawX = e.clientX - startX;
+                    // Resistance physics
+                    currentOffset = rawX > 0 ? Math.pow(rawX, 0.8) : -Math.pow(Math.abs(rawX), 0.8);
+                    card.style.transform = `translateX(${currentOffset}px)`;
+
+                    completeLabel.style.opacity = currentOffset > 30 ? '1' : '0';
+                    deleteLabel.style.opacity = currentOffset < -30 ? '1' : '0';
+                });
+
+                const endDrag = (e) => {
+                    if (!isDragging) return;
+                    isDragging = false;
+                    card.classList.remove('grabbing');
+                    card.releasePointerCapture(e.pointerId);
+
+                    if (currentOffset > 100) {
+                        toggleTask(task.id);
+                    } else if (currentOffset < -100) {
+                        deleteTask(task.id);
+                    } else {
+                        card.style.transform = `translateX(0px)`;
+                        completeLabel.style.opacity = '0';
+                        deleteLabel.style.opacity = '0';
+                        currentOffset = 0;
+                    }
+                };
+
+                card.addEventListener('pointerup', endDrag);
+                card.addEventListener('pointercancel', endDrag);
+
+                // Normal Click Toggle
+                checkBtn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    toggleTask(task.id);
+                });
+
+                taskList.appendChild(itemWrapper);
+            });
+
+            completedCountEl.textContent = tasks.filter(t => t.completed).length;
+            totalCountEl.textContent = tasks.length;
+            lucide.createIcons();
+        }
+
+        function toggleTask(id) {
+            tasks = tasks.map(t => t.id === id ? { ...t, completed: !t.completed } : t);
+            renderTasks();
+        }
+
+        function deleteTask(id) {
+            tasks = tasks.filter(t => t.id !== id);
+            renderTasks();
+        }
+
+        taskForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const text = taskInput.value.trim();
+            if (!text) return;
+            tasks.unshift({ id: Date.now(), text, completed: false });
+            taskInput.value = '';
+            renderTasks();
+        });
+
+        // Initial render
+        renderTasks();
+
+    </script>
+</body>
+</html>
